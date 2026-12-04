@@ -58,7 +58,8 @@ pub fn App() -> impl IntoView {
     provide_meta_context();
     view! {
         <Stylesheet id="leptos" href="/pkg/ev-app.css"/>
-        <Title text="EVENT//VISUAL · Lịch tiệc"/>
+        // Thay đổi hiển thị tên khi gửi đường link, ví dụ: "Thử nghiệm · Lịch tiệc" thay vì "Lịch tiệc".
+        <Title text="Thử nghiệm · Lịch tiệc"/>
         <div class="scanlines"></div>
         <Router>
             <Routes fallback=|| view! { <NotFound/> }>
@@ -66,7 +67,10 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/event/:id") view=EventPage/>
                 <Route path=path!("/event/:id/stage") view=StageScreen/>
                 <Route path=path!("/admin") view=AdminPage/>
+                <Route path=path!("/banquet") view=BanquetPage/>
                 <Route path=path!("/login") view=LoginPage/>
+                //<Route path=path!("/lich-bao-tri") view=lichbaotriPage/> khi nào viết xong thì bỏ comment  
+
             </Routes>
         </Router>
     }
@@ -153,7 +157,9 @@ fn Header(user: UserInfo) -> impl IntoView {
                 "VISUAL"
             </A>
             <nav>
+            // Thêm các trang mới vào đây. ví dụ Lịch bảo trì...// thêm trang mới là LỊCH BẢO TRÌ. mỗi lần thêm trang là phải thêm #[component]
                 <A href="/">"LỊCH"</A>
+                <A href="/banquet">"BANQUET"</A>
                 {user.is_admin.then(|| view! { <A href="/admin">"QUẢN TRỊ"</A> })}
             </nav>
             <div class="who">
@@ -876,5 +882,131 @@ fn StageDrawing(stage: Option<DimsDto>, catwalk: Option<DimsDto>) -> impl IntoVi
                 "▼  KHÁN GIẢ / SẢNH TIỆC  ▼"
             </text>
         </svg>
+    }
+}
+// thêm trang mới là Banquet. mỗi lần thêm trang là phải thêm #[component]
+#[component]
+fn BanquetPage() -> impl IntoView {
+    let query = use_query_map();
+    let data = Resource::new(
+        move || {
+            let q = query.get();
+            (
+                q.get("y").and_then(|v| v.parse::<i32>().ok()),
+                q.get("w").and_then(|v| v.parse::<u32>().ok()),
+            )
+        },
+        |(y, w)| load_banquet_week(y, w),
+    );
+    view! {
+        <Protected>
+            <Transition fallback=|| view! { <p class="loading">"ĐANG TẢI LỊCH BANQUET…"</p> }>
+                {move || Suspend::new(async move {
+                    match data.await {
+                        Ok(w) => view! { <BanquetWeek w/> }.into_any(),
+                        Err(e) => view! { <p class="error">{err_text(&e)}</p> }.into_any(),
+                    }
+                })}
+            </Transition>
+        </Protected>
+    }
+}
+
+#[component]
+fn BanquetWeek(w: WeekView) -> impl IntoView {
+    let link = |(y, wk): (i32, u32)| format!("/banquet?y={y}&w={wk}");
+    let body = ROWS
+        .iter()
+        .map(|&(row_label, row_class, slots)| {
+            let per_day: Vec<Vec<EventSummary>> = w
+                .days
+                .iter()
+                .map(|d| {
+                    w.events
+                        .iter()
+                        .filter(|e| e.date == d.date && slots.contains(&e.slot))
+                        .cloned()
+                        .collect()
+                })
+                .collect();
+            let n = per_day.iter().map(|v| v.len()).max().unwrap_or(0).max(1);
+            (0..n)
+                .map(|r| {
+                    let cells = per_day
+                        .iter()
+                        .zip(w.days.iter())
+                        .map(|(evs, d)| {
+                            let today = if d.date == w.today { " today" } else { "" };
+                            match evs.get(r) {
+                                Some(e) => {
+                                    let (ty, name, loc) =
+                                        (e.event_type.clone(), e.event_name.clone(), e.location.clone());
+                                    view! {
+                                        <td class=format!("cell has{today}")>
+                                            <div class="chip">
+                                                <span class="chip-type">{ty}</span>
+                                                <span class="chip-name">{name}</span>
+                                                <span class="chip-loc">{loc}</span>
+                                            </div>
+                                        </td>
+                                    }
+                                    .into_any()
+                                }
+                                None => view! { <td class=format!("cell{today}")></td> }.into_any(),
+                            }
+                        })
+                        .collect_view();
+                    view! {
+                        <tr class=row_class>
+                            {(r == 0)
+                                .then(|| {
+                                    view! { <th class="slot" rowspan=n>{row_label}</th> }
+                                })} {cells}
+                        </tr>
+                    }
+                })
+                .collect_view()
+        })
+        .collect_view();
+
+    let heads = w
+        .days
+        .iter()
+        .map(|d| {
+            let today = if d.date == w.today { "today" } else { "" };
+            view! {
+                <th class=today>
+                    <span class="dow">{d.label.clone()}</span>
+                    <span class="dmy">{d.display.clone()}</span>
+                </th>
+            }
+        })
+        .collect_view();
+
+    view! {
+        <div class="toolbar">
+            <div class="pager">
+                <A href=link(w.prev_week) attr:class="btn" attr:aria-label="Tuần trước">"◀"</A>
+                <span class="pager-label">{format!("TUẦN {}", w.week)}</span>
+                <A href=link(w.next_week) attr:class="btn" attr:aria-label="Tuần sau">"▶"</A>
+            </div>
+            <div class="pager">
+                <A href=link(w.prev_year) attr:class="btn" attr:aria-label="Năm trước">"◀"</A>
+                <span class="pager-label">{format!("NĂM {}", w.year)}</span>
+                <A href=link(w.next_year) attr:class="btn" attr:aria-label="Năm sau">"▶"</A>
+            </div>
+            <A href="/banquet" attr:class="btn ghost">"HÔM NAY"</A>
+        </div>
+        <div class="table-wrap">
+            <table class="week">
+                <thead>
+                    <tr>
+                        <th class="corner">"BUỔI"</th>
+                        {heads}
+                    </tr>
+                </thead>
+                <tbody>{body}</tbody>
+            </table>
+        </div>
     }
 }

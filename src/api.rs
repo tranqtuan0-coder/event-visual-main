@@ -173,3 +173,18 @@ pub async fn get_stage(id: i64) -> Result<StageView, ServerFnError> {
     crate::server::auth::require_user().await?;
     crate::server::events::get_stage(id).await
 }
+
+// Thêm server function load_banquet() vào api.rs
+#[server]
+pub async fn load_banquet() -> Result<Vec<Vec<String>>, ServerFnError> {
+    crate::server::auth::require_user().await?;
+    crate::server::banquet::fetch_rows().await
+}
+#[server]
+pub async fn load_banquet_week(
+    year: Option<i32>,
+    week: Option<u32>,
+) -> Result<WeekView, ServerFnError> {
+    crate::server::auth::require_user().await?;
+    crate::server::banquet::week_view(year, week).await
+}
