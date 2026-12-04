@@ -1,0 +1,83 @@
+[package]
+name = "event-visual"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+members = ["crates/beo-parser"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = "0.8"
+leptos_meta = "0.8"
+leptos_router = "0.8"
+serde = { version = "1", features = ["derive"] }
+console_error_panic_hook = "0.1"
+wasm-bindgen = "0.2"
+
+# --- chỉ dành cho server (feature "ssr") ---
+leptos_axum = { version = "0.8", optional = true }
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", optional = true, features = ["macros", "rt-multi-thread", "time", "signal"] }
+sqlx = { version = "0.8", optional = true, default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "chrono"] }
+argon2 = { version = "0.5", optional = true, features = ["std"] }
+sha2 = { version = "0.10", optional = true }
+hex = { version = "0.4", optional = true }
+chrono = { version = "0.4", optional = true }
+dotenvy = { version = "0.15", optional = true }
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter"] }
+native-tls = { version = "0.2", optional = true }
+mail-parser = { version = "0.9", optional = true }
+beo-parser = { path = "crates/beo-parser", optional = true }
+
+[features]
+hydrate = ["leptos/hydrate"]
+ssr = [
+    "dep:leptos_axum",
+    "dep:axum",
+    "dep:tokio",
+    "dep:sqlx",
+    "dep:argon2",
+    "dep:sha2",
+    "dep:hex",
+    "dep:chrono",
+    "dep:dotenvy",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+    "dep:native-tls",
+    "dep:mail-parser",
+    "dep:beo-parser",
+    "leptos/ssr",
+    "leptos_meta/ssr",
+    "leptos_router/ssr",
+]
+
+[profile.release]
+debug = false
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+lto = false
+codegen-units = 16
+panic = "abort"
+
+[package.metadata.leptos]
+# Đổi tên file trong /pkg để trình duyệt bỏ bản CSS/WASM cũ đã lưu khi server chưa gửi no-cache.
+output-name = "ev-app"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+style-file = "style/main.css"
+assets-dir = "public"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+env = "DEV"
+bin-features = ["ssr"]
+bin-default-features = false
+lib-features = ["hydrate"]
+lib-default-features = false
+lib-profile-release = "wasm-release"

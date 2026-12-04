@@ -1,0 +1,9 @@
+/target
+**/target
+.env
+samples/
+*.pdf
+.DS_Store
+.agents/**
+.claude
+skills-lock.json

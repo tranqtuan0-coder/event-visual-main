@@ -1,0 +1,38 @@
+# Render Blueprint: New > Blueprint > chọn repo này. Render sẽ build Dockerfile và hỏi các biến bí mật.
+services:
+  - type: web
+    name: event-visual
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /healthz
+    envVars:
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: RUST_LOG
+        value: info
+      - key: MAIL_SUBJECT_PREFIX
+        value: "[beo.np.vvk]"
+      - key: MAIL_ACCEPT_INVALID_CERTS
+        value: "false"
+      - key: MAIL_INITIAL_SINCE_DAYS
+        value: "7"
+      # Các biến dưới đây Render sẽ hỏi lúc tạo, bạn tự nhập (không nằm trong git).
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        sync: false
+      - key: MAIL_TLS
+        sync: false
+      - key: MAIL_USER
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
