@@ -35,9 +35,22 @@ struct ValuesResp {
 }
 
 async fn access_token(client: &reqwest::Client) -> Result<String, ServerFnError> {
-    let path = std::env::var("GOOGLE_SA_KEY_FILE").map_err(internal)?;
-    let text = std::fs::read_to_string(&path)    .map_err(|e| internal(format!("không đọc được file khóa tại [{path}]: {e}")))?;
-    let key: KeyFile = serde_json::from_str(&text).map_err(internal)?;
+    let key: KeyFile = if let Ok(raw_json) = std::env::var("GOOGLE_SA_KEY_JSON") {
+        let trimmed = raw_json.trim();
+        if !trimmed.is_empty() {
+            serde_json::from_str(trimmed).map_err(internal)?
+        } else {
+            let path = std::env::var("GOOGLE_SA_KEY_FILE").map_err(internal)?;
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| internal(format!("cannot read key file [{path}]: {e}")))?;
+            serde_json::from_str(&text).map_err(internal)?
+        }
+    } else {
+        let path = std::env::var("GOOGLE_SA_KEY_FILE").map_err(internal)?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| internal(format!("cannot read key file [{path}]: {e}")))?;
+        serde_json::from_str(&text).map_err(internal)?
+    };
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(internal)?.as_secs();
     let claims = Claims {
