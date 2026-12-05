@@ -42,13 +42,13 @@ async fn access_token(client: &reqwest::Client) -> Result<String, ServerFnError>
         } else {
             let path = std::env::var("GOOGLE_SA_KEY_FILE").map_err(internal)?;
             let text = std::fs::read_to_string(&path)
-                .map_err(|e| internal(format!("cannot read key file [{path}]: {e}")))?;
+                .map_err(|e| internal(format!("cannot read key file [{path}] (JSON_LEN={}): {e}", std::env::var("GOOGLE_SA_KEY_JSON").map(|v| v.len()).unwrap_or(0))))?;
             serde_json::from_str(&text).map_err(internal)?
         }
     } else {
         let path = std::env::var("GOOGLE_SA_KEY_FILE").map_err(internal)?;
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| internal(format!("cannot read key file [{path}]: {e}")))?;
+            .map_err(|e| internal(format!("cannot read key file [{path}] (JSON_LEN={}): {e}", std::env::var("GOOGLE_SA_KEY_JSON").map(|v| v.len()).unwrap_or(0))))?;
         serde_json::from_str(&text).map_err(internal)?
     };
 
