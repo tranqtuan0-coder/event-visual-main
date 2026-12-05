@@ -1,4 +1,4 @@
-use super::internal;
+use super::{internal, pool};
 use leptos::prelude::ServerFnError;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -204,6 +204,123 @@ pub async fn week_view(year: Option<i32>, week: Option<u32>) -> Result<WeekView,
     }
     found.sort_by(|a, b| (&a.1.date, a.1.slot, a.0).cmp(&(&b.1.date, b.1.slot, b.0)));
     let events = found.into_iter().map(|(_, e)| e).collect();
+
+    Ok(WeekView {
+        year,
+        week,
+        today: today.format("%Y-%m-%d").to_string(),
+        days,
+        events,
+        prev_week: iso(monday - Duration::days(7)),
+        next_week: iso(monday + Duration::days(7)),
+        prev_year: clamp_week(year - 1, week),
+        next_year: clamp_week(year + 1, week),
+    })
+}
+
+/// Đọc sheet, xóa và nạp lại toàn bộ bảng banquet_events trong một transaction.
+pub async fn sync() -> Result<usize, ServerFnError> {
+    let rows = fetch_rows().await?;
+    let mut dates: Vec<NaiveDate> = Vec::new();
+    let mut times: Vec<String> = Vec::new();
+    let mut mins: Vec<i32> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut halls: Vec<String> = Vec::new();
+    let mut guests: Vec<String> = Vec::new();
+    for r in &rows {
+        let cell = |i: usize| r.get(i).map(|s| s.trim()).unwrap_or("");
+        let Some(date) = parse_date(cell(0)) else { continue };
+        dates.push(date);
+        times.push(cell(1).to_string());
+        mins.push(start_minutes(cell(1)).unwrap_or(11 * 60) as i32);
+        names.push(cell(2).to_string());
+        halls.push(cell(3).to_string());
+        guests.push(cell(4).to_string());
+    }
+    let n = dates.len();
+    if n == 0 {
+        return Err(ServerFnError::new(
+            "Không đọc được dòng nào có ngày hợp lệ trong sheet, giữ nguyên dữ liệu cũ.",
+        ));
+    }
+    let pool = pool();
+    let mut tx = pool.begin().await.map_err(internal)?;
+    sqlx::query("DELETE FROM banquet_events")
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    sqlx::query(
+        "INSERT INTO banquet_events (event_date, time_text, start_minutes, event_name, hall, guests) \
+         SELECT * FROM UNNEST($1::date[], $2::text[], $3::int4[], $4::text[], $5::text[], $6::text[])",
+    )
+    .bind(dates)
+    .bind(times)
+    .bind(mins)
+    .bind(names)
+    .bind(halls)
+    .bind(guests)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(n)
+}
+
+/// Dựng lịch tuần từ bảng banquet_events (đã đồng bộ từ sheet).
+pub async fn week_view_db(year: Option<i32>, week: Option<u32>) -> Result<WeekView, ServerFnError> {
+    let today = today_vn();
+    let (cy, cw) = iso(today);
+    let (year, week) = match (year, week) {
+        (Some(y), Some(w)) if (2000..=2100).contains(&y) => clamp_week(y, w),
+        _ => (cy, cw),
+    };
+    let monday = NaiveDate::from_isoywd_opt(year, week, Weekday::Mon)
+        .ok_or_else(|| ServerFnError::new("Tuần không hợp lệ."))?;
+    let sunday = monday + Duration::days(6);
+
+    let days = (0..7)
+        .map(|i| {
+            let d = monday + Duration::days(i);
+            DayCol {
+                date: d.format("%Y-%m-%d").to_string(),
+                label: LABELS[i as usize].to_string(),
+                display: fmt(d),
+            }
+        })
+        .collect();
+
+    let pool = pool();
+    let rows: Vec<(NaiveDate, String, i32, String, String, String)> = sqlx::query_as(
+        "SELECT event_date, time_text, start_minutes, event_name, hall, guests \
+         FROM banquet_events WHERE event_date BETWEEN $1 AND $2 \
+         ORDER BY event_date, start_minutes, id",
+    )
+    .bind(monday)
+    .bind(sunday)
+    .fetch_all(&pool)
+    .await
+    .map_err(internal)?;
+
+    let events = rows
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (date, time_text, mins, name, hall, guests))| {
+            let slot = if mins < 14 * 60 + 30 { 11 } else { 18 };
+            let location = if guests.is_empty() {
+                hall
+            } else {
+                format!("{hall} · {guests} khách")
+            };
+            EventSummary {
+                id: idx as i64,
+                date: date.format("%Y-%m-%d").to_string(),
+                slot,
+                event_type: time_text,
+                event_name: name,
+                location,
+            }
+        })
+        .collect();
 
     Ok(WeekView {
         year,

@@ -186,5 +186,13 @@ pub async fn load_banquet_week(
     week: Option<u32>,
 ) -> Result<WeekView, ServerFnError> {
     crate::server::auth::require_user().await?;
-    crate::server::banquet::week_view(year, week).await
+    crate::server::banquet::week_view_db(year, week).await
+}
+
+/// Đọc lại Google Sheet và lưu vào Neon (chỉ admin).
+#[server]
+pub async fn sync_banquet() -> Result<String, ServerFnError> {
+    crate::server::auth::require_admin().await?;
+    let n = crate::server::banquet::sync().await?;
+    Ok(format!("Đã đồng bộ {n} dòng"))
 }
