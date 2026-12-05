@@ -1,0 +1,155 @@
+
+
+#[component]
+fn BanquetPage() -> impl IntoView {
+    let query = use_query_map();
+    let sync = ServerAction::<SyncBanquet>::new();
+    let data = Resource::new(
+        move || {
+            let q = query.get();
+            (
+                q.get("y").and_then(|v| v.parse::<i32>().ok()),
+                q.get("w").and_then(|v| v.parse::<u32>().ok()),
+                // Đồng bộ xong thì nạp lại lịch.
+                sync.version().get(),
+            )
+        },
+        |(y, w, _)| load_banquet_week(y, w),
+    );
+    view! {
+        <Protected>
+            <Transition fallback=|| view! { <p class="loading">"ĐANG TẢI LỊCH BANQUET…"</p> }>
+                {move || Suspend::new(async move {
+                    match data.await {
+                        Ok(w) => view! { <BanquetWeek w sync/> }.into_any(),
+                        Err(e) => view! { <p class="error">{err_text(&e)}</p> }.into_any(),
+                    }
+                })}
+            </Transition>
+        </Protected>
+    }
+}
+
+#[component]
+fn BanquetWeek(w: WeekView, sync: ServerAction<SyncBanquet>) -> impl IntoView {
+    let link = |(y, wk): (i32, u32)| format!("/banquet?y={y}&w={wk}");
+    let is_admin = use_context::<UserInfo>().map(|u| u.is_admin).unwrap_or(false);
+    let sync_msg = move || {
+        sync.value().get().map(|r| match r {
+            Ok(m) => m,
+            Err(e) => err_text(&e),
+        })
+    };
+    let body = ROWS
+        .iter()
+        .map(|&(row_label, row_class, slots)| {
+            let per_day: Vec<Vec<EventSummary>> = w
+                .days
+                .iter()
+                .map(|d| {
+                    w.events
+                        .iter()
+                        .filter(|e| e.date == d.date && slots.contains(&e.slot))
+                        .cloned()
+                        .collect()
+                })
+                .collect();
+            let n = per_day.iter().map(|v| v.len()).max().unwrap_or(0).max(1);
+            (0..n)
+                .map(|r| {
+                    let cells = per_day
+                        .iter()
+                        .zip(w.days.iter())
+                        .map(|(evs, d)| {
+                            let today = if d.date == w.today { " today" } else { "" };
+                            match evs.get(r) {
+                                Some(e) => {
+                                    let (ty, name, loc) =
+                                        (e.event_type.clone(), e.event_name.clone(), e.location.clone());
+                                    view! {
+                                        <td class=format!("cell has{today}")>
+                                            <div class="chip">
+                                                <span class="chip-type">{ty}</span>
+                                                <span class="chip-name">{name}</span>
+                                                <span class="chip-loc">{loc}</span>
+                                            </div>
+                                        </td>
+                                    }
+                                    .into_any()
+                                }
+                                None => view! { <td class=format!("cell{today}")></td> }.into_any(),
+                            }
+                        })
+                        .collect_view();
+                    view! {
+                        <tr class=row_class>
+                            {(r == 0)
+                                .then(|| {
+                                    view! { <th class="slot" rowspan=n>{row_label}</th> }
+                                })} {cells}
+                        </tr>
+                    }
+                })
+                .collect_view()
+        })
+        .collect_view();
+
+    let heads = w
+        .days
+        .iter()
+        .map(|d| {
+            let today = if d.date == w.today { "today" } else { "" };
+            view! {
+                <th class=today>
+                    <span class="dow">{d.label.clone()}</span>
+                    <span class="dmy">{d.display.clone()}</span>
+                </th>
+            }
+        })
+        .collect_view();
+
+    view! {
+        <div class="toolbar">
+            <div class="pager">
+                <A href=link(w.prev_week) attr:class="btn" attr:aria-label="Tuần trước">"◀"</A>
+                <span class="pager-label">{format!("TUẦN {}", w.week)}</span>
+                <A href=link(w.next_week) attr:class="btn" attr:aria-label="Tuần sau">"▶"</A>
+            </div>
+            <div class="pager">
+                <A href=link(w.prev_year) attr:class="btn" attr:aria-label="Năm trước">"◀"</A>
+                <span class="pager-label">{format!("NĂM {}", w.year)}</span>
+                <A href=link(w.next_year) attr:class="btn" attr:aria-label="Năm sau">"▶"</A>
+            </div>
+            <A href="/banquet" attr:class="btn ghost">"HÔM NAY"</A>
+            {is_admin
+                .then(|| {
+                    view! {
+                        <ActionForm action=sync>
+                            <button
+                                type="submit"
+                                class="btn ghost"
+                                title="Đọc lại Google Sheet và lưu vào cơ sở dữ liệu"
+                                disabled=move || sync.pending().get()
+                            >
+                                {move || {
+                                    if sync.pending().get() { "ĐANG ĐỒNG BỘ…" } else { "⟳ ĐỒNG BỘ" }
+                                }}
+                            </button>
+                        </ActionForm>
+                    }
+                })}
+        </div>
+        {move || sync_msg().map(|m| view! { <p class="meta">{m}</p> })}
+        <div class="table-wrap">
+            <table class="week">
+                <thead>
+                    <tr>
+                        <th class="corner">"BUỔI"</th>
+                        {heads}
+                    </tr>
+                </thead>
+                <tbody>{body}</tbody>
+            </table>
+        </div>
+    }
+}

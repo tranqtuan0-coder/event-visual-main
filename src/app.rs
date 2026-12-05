@@ -885,25 +885,29 @@ fn StageDrawing(stage: Option<DimsDto>, catwalk: Option<DimsDto>) -> impl IntoVi
     }
 }
 // thêm trang mới là Banquet. mỗi lần thêm trang là phải thêm #[component]
+
 #[component]
 fn BanquetPage() -> impl IntoView {
     let query = use_query_map();
+    let sync = ServerAction::<SyncBanquet>::new();
     let data = Resource::new(
         move || {
             let q = query.get();
             (
                 q.get("y").and_then(|v| v.parse::<i32>().ok()),
                 q.get("w").and_then(|v| v.parse::<u32>().ok()),
+                // Đồng bộ xong thì nạp lại lịch.
+                sync.version().get(),
             )
         },
-        |(y, w)| load_banquet_week(y, w),
+        |(y, w, _)| load_banquet_week(y, w),
     );
     view! {
         <Protected>
             <Transition fallback=|| view! { <p class="loading">"ĐANG TẢI LỊCH BANQUET…"</p> }>
                 {move || Suspend::new(async move {
                     match data.await {
-                        Ok(w) => view! { <BanquetWeek w/> }.into_any(),
+                        Ok(w) => view! { <BanquetWeek w sync/> }.into_any(),
                         Err(e) => view! { <p class="error">{err_text(&e)}</p> }.into_any(),
                     }
                 })}
@@ -913,8 +917,15 @@ fn BanquetPage() -> impl IntoView {
 }
 
 #[component]
-fn BanquetWeek(w: WeekView) -> impl IntoView {
+fn BanquetWeek(w: WeekView, sync: ServerAction<SyncBanquet>) -> impl IntoView {
     let link = |(y, wk): (i32, u32)| format!("/banquet?y={y}&w={wk}");
+    let is_admin = use_context::<UserInfo>().map(|u| u.is_admin).unwrap_or(false);
+    let sync_msg = move || {
+        sync.value().get().map(|r| match r {
+            Ok(m) => m,
+            Err(e) => err_text(&e),
+        })
+    };
     let body = ROWS
         .iter()
         .map(|&(row_label, row_class, slots)| {
@@ -996,7 +1007,25 @@ fn BanquetWeek(w: WeekView) -> impl IntoView {
                 <A href=link(w.next_year) attr:class="btn" attr:aria-label="Năm sau">"▶"</A>
             </div>
             <A href="/banquet" attr:class="btn ghost">"HÔM NAY"</A>
+            {is_admin
+                .then(|| {
+                    view! {
+                        <ActionForm action=sync>
+                            <button
+                                type="submit"
+                                class="btn ghost"
+                                title="Đọc lại Google Sheet và lưu vào cơ sở dữ liệu"
+                                disabled=move || sync.pending().get()
+                            >
+                                {move || {
+                                    if sync.pending().get() { "ĐANG ĐỒNG BỘ…" } else { "⟳ ĐỒNG BỘ" }
+                                }}
+                            </button>
+                        </ActionForm>
+                    }
+                })}
         </div>
+        {move || sync_msg().map(|m| view! { <p class="meta">{m}</p> })}
         <div class="table-wrap">
             <table class="week">
                 <thead>
